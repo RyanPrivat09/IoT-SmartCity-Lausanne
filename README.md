@@ -100,7 +100,6 @@ The channel must be set to **public** (*Sharing → Share channel view with ever
 ├── station.ino          # Arduino sketch (rename to match your file)
 ├── secrets_example.h    # Template for credentials
 ├── index.html           # Live map web page
-├── .gitignore           # Excludes secrets.h
 └── README.md
 ```
 
