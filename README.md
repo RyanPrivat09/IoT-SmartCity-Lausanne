@@ -4,7 +4,7 @@ A portable, battery-powered station that measures air quality, temperature, humi
 
 Built around an **Arduino UNO R4 WiFi**. Data is sent to **ThingSpeak** over a phone hotspot, and a single-page web app draws it as colored zones on a map of Switzerland.
 
-> **Live map:** 
+> **Live map:** https://ryanprivat09.github.io/IoT-SmartCity-Lausanne/
 
 ## How it works
 
@@ -48,8 +48,8 @@ The channel must be set to **public** (*Sharing → Share channel view with ever
 1. Install the Arduino IDE and select the board **Arduino UNO R4 WiFi**.
 2. Install the library **"DHT sensor library"** by Adafruit (`WiFiS3` and `SoftwareSerial` are included with the board).
 3. Copy `secrets_example.h` to `secrets.h` and fill in:
-   - your phone hotspot name and password,
-   - your ThingSpeak **Write API Key**.
+  - your phone hotspot name and password,
+  - your ThingSpeak **Write API Key**.
 4. Upload the sketch. Open the Serial Monitor at **115200 baud** to follow what the station is doing.
 
 `secrets.h` contains private credentials and is excluded from this repository by `.gitignore`. **Never commit it.**
@@ -62,7 +62,7 @@ The channel must be set to **public** (*Sharing → Share channel view with ever
 
 ### 3. Web map
 
-1. Open `index.html` and set your public channel number:
+1. Open `index.html` and replace the channel ID with your own public ThingSpeak channel ID:
    ```js
    const CANAL_ID = "YOUR_CHANNEL_ID";
    ```
