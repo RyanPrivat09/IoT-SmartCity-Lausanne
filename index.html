@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Urban Air Quality</title>
+  <meta name="description" content="Map of the measurements from our mobile station: fine particles, temperature, humidity, noise.">
+
+  <!-- Leaflet 1.9.4 map library.
+       "integrity" = a fingerprint that guarantees the file has not been modified. -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+  <style>
+    /* The map fills the whole screen */
+    html, body { height: 100%; margin: 0; }
+    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #e9ecef; color: #1f2933; }
+    #carte { position: absolute; inset: 0; }
+
+    /* Information panel, top left */
+    #panneau {
+      position: absolute; top: 12px; left: 12px; z-index: 1000;
+      width: 300px; max-width: calc(100% - 24px); box-sizing: border-box;
+      max-height: calc(100% - 120px); overflow-y: auto;
+      background: rgba(255, 255, 255, 0.96); border-radius: 10px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25); padding: 12px 14px;
+      font-size: 14px; line-height: 1.35;
+    }
+    #panneau h1 { font-size: 17px; margin: 0 0 8px; }
+    #panneau label { display: block; font-weight: 600; margin: 8px 0 3px; }
+    #panneau select { width: 100%; font-size: 15px; padding: 6px; border-radius: 6px; border: 1px solid #9aa5b1; background: #fff; }
+    #etat { margin-top: 8px; color: #52606d; font-size: 13px; }
+    #etat.erreur { color: #b42318; font-weight: 600; }
+    #demo { display: none; margin: 0 0 8px; padding: 6px 8px; border-radius: 6px; background: #fff4ce; font-size: 13px; }
+
+    /* Legend */
+    details { margin-top: 10px; }
+    summary { cursor: pointer; font-weight: 600; }
+    .ligne-legende { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+    .carre { flex: none; width: 18px; height: 18px; border-radius: 3px; border: 1px solid rgba(0, 0, 0, 0.3); }
+    .note { color: #52606d; font-size: 12px; margin-top: 6px; }
+
+    /* Popup of a zone */
+    .bulle table { border-collapse: collapse; }
+    .bulle td { padding: 1px 6px 1px 0; }
+    .bulle td:last-child { text-align: right; font-weight: 600; }
+
+    /* On a phone: full-width panel, a bit more compact */
+    @media (max-width: 500px) {
+      #panneau { top: 8px; left: 8px; max-width: calc(100% - 16px); width: calc(100% - 16px); padding: 10px 12px; }
+      #panneau h1 { font-size: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="carte"></div>
+
+  <div id="panneau">
+    <h1>Urban Air Quality</h1>
+    <p id="demo">Demo mode: <strong>made-up</strong> data (no ThingSpeak channel configured).</p>
+
+    <label for="choixVariable">Show</label>
+    <select id="choixVariable">
+      <option value="pm25">Fine particles PM2.5</option>
+      <option value="pm10">Particles PM10</option>
+      <option value="temp">Temperature</option>
+      <option value="hum">Humidity</option>
+      <option value="bruit">Noise (relative)</option>
+      <option value="sat">GPS satellites (quality)</option>
+    </select>
+
+    <label for="choixPeriode">Period</label>
+    <select id="choixPeriode">
+      <option value="0">All measurements</option>
+      <option value="24">Last 24 hours</option>
+      <option value="168">Last 7 days</option>
+      <option value="720">Last 30 days</option>
+    </select>
+
+    <div id="etat">Loading…</div>
+
+    <details open>
+      <summary>Legend</summary>
+      <div id="legende"></div>
+    </details>
+  </div>
+
+<script>
+// =====================================================================
+// SETTINGS (to edit)
+// =====================================================================
+
+// Number of the PUBLIC ThingSpeak channel (ThingSpeak > Channels > "Channel ID").
+// Leave empty ("") for demo mode with made-up data.
+// This is NOT a secret: it can be published safely.
+const CANAL_ID = "3593881";
+
+const TAILLE_ZONE_M = 150;   // size of the square zones, in meters
+const RAFRAICHIR_S  = 30;    // automatic update every 30 seconds
+
+// Starting position of the map (before any measurement is received): Switzerland
+const CENTRE_DEPART = [46.8, 8.2];
+const ZOOM_DEPART   = 8;
+
+// =====================================================================
+// THE MEASURED VARIABLES
+// "champ" = the matching ThingSpeak field.
+// - With "seuils": FIXED colors (WHO guideline values, 2021).
+// - Without "seuils": RELATIVE colors (from the lowest to the highest measured).
+// =====================================================================
+const COULEURS_OMS = ["#2e9d4a", "#a6c83a", "#f2b134", "#e8603c", "#8e3b8f"];
+
+const VARIABLES = {
+  pm25: {
+    nom: "PM2.5", unite: "µg/m³", champ: "field3", decimales: 1,
+    seuils: [5, 15, 25, 50], couleurs: COULEURS_OMS,
+    etiquettes: [
+      "≤ 5: below the WHO guideline value (annual mean)",
+      "5 – 15: below the WHO 24-hour guideline value",
+      "15 – 25: above the guideline value",
+      "25 – 50: high",
+      "> 50: very high"
+    ]
+  },
+  pm10: {
+    nom: "PM10", unite: "µg/m³", champ: "field4", decimales: 1,
+    seuils: [15, 45, 75, 100], couleurs: COULEURS_OMS,
+    etiquettes: [
+      "≤ 15: below the WHO guideline value (annual mean)",
+      "15 – 45: below the WHO 24-hour guideline value",
+      "45 – 75: above the guideline value",
+      "75 – 100: high",
+      "> 100: very high"
+    ]
+  },
+  temp:  { nom: "Temperature", unite: "°C", champ: "field1", decimales: 1,
+           couleurs: ["#2c7bb6", "#abd9e9", "#ffffbf", "#fdae61", "#d7191c"] },
+  hum:   { nom: "Humidity", unite: "%", champ: "field2", decimales: 0,
+           couleurs: ["#d0e4f2", "#9ecae1", "#6baed6", "#3182bd", "#08519c"] },
+  bruit: { nom: "Noise", unite: "(relative)", champ: "field5", decimales: 0,
+           couleurs: ["#1a9850", "#91cf60", "#fee08b", "#fc8d59", "#d73027"] },
+  sat:   { nom: "GPS satellites", unite: "", champ: "field6", decimales: 0,
+           couleurs: ["#d73027", "#fc8d59", "#fee08b", "#91cf60", "#1a9850"] }
+};
+
+// =====================================================================
+// THE MAP AND ITS BACKGROUNDS (swisstopo + Esri place names)
+// =====================================================================
+const ATTRIB_SWISSTOPO = '&copy; <a href="https://www.swisstopo.admin.ch/" target="_blank" rel="noopener">swisstopo</a>';
+
+function coucheSwisstopo(nomCouche, format, zoomMax) {
+  return L.tileLayer(
+    "https://wmts.geo.admin.ch/1.0.0/" + nomCouche + "/default/current/3857/{z}/{x}/{y}." + format,
+    { maxNativeZoom: zoomMax, maxZoom: 19, attribution: ATTRIB_SWISSTOPO }
+  );
+}
+
+const fondGris    = coucheSwisstopo("ch.swisstopo.pixelkarte-grau", "jpeg", 18);
+const fondCouleur = coucheSwisstopo("ch.swisstopo.pixelkarte-farbe", "jpeg", 18);
+const fondPhoto   = L.layerGroup([
+  coucheSwisstopo("ch.swisstopo.swissimage", "jpeg", 19),
+  L.tileLayer(
+    "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+    { maxNativeZoom: 18, maxZoom: 19, attribution: "Names &copy; Esri" }
+  )
+]);
+
+const carte = L.map("carte", { zoomControl: false, layers: [fondGris] })
+               .setView(CENTRE_DEPART, ZOOM_DEPART);
+L.control.zoom({ position: "bottomright" }).addTo(carte);
+L.control.layers(
+  { "Grey map": fondGris, "Color map": fondCouleur, "Aerial photo": fondPhoto },
+  null, { position: "bottomright" }
+).addTo(carte);
+L.control.scale({ imperial: false }).addTo(carte);
+
+const coucheZones = L.layerGroup().addTo(carte);
+
+// =====================================================================
+// SMALL TOOLS
+// =====================================================================
+// Turns a text into a number, or NaN ("not a number") if it is empty
+function nombre(texte) {
+  if (texte === null || texte === undefined || texte === "") return NaN;
+  return parseFloat(texte);
+}
+
+function formater(valeur, decimales) {
+  return valeur.toLocaleString("en-GB", { minimumFractionDigits: decimales, maximumFractionDigits: decimales });
+}
+
+function afficherEtat(texte, estErreur) {
+  const etat = document.getElementById("etat");
+  etat.textContent = texte;
+  etat.className = estErreur ? "erreur" : "";
+}
+
+// =====================================================================
+// 1) FETCH THE MEASUREMENTS
+// =====================================================================
+async function chargerMesures() {
+  if (CANAL_ID === "") return donneesDemo();
+
+  const url = "https://api.thingspeak.com/channels/" + encodeURIComponent(CANAL_ID)
+            + "/feeds.json?results=8000&location=true";
+  const reponse = await fetch(url, { cache: "no-store" });
+  if (!reponse.ok) throw new Error("ThingSpeak is not responding (error " + reponse.status + ")");
+
+  const donnees = await reponse.json();
+  // ThingSpeak answers -1 if the channel does not exist or is not public
+  if (donnees === -1 || !donnees.feeds) throw new Error("Channel not found or not public");
+
+  return donnees.feeds.map(function (f) {
+    const mesure = {
+      date: new Date(f.created_at),
+      lat: nombre(f.latitude),
+      lon: nombre(f.longitude),
+      valeurs: {}
+    };
+    for (const cle in VARIABLES) mesure.valeurs[cle] = nombre(f[VARIABLES[cle].champ]);
+    return mesure;
+  });
+}
+
+// Keeps only the measurements with a valid GPS position
+function positionCorrecte(m) {
+  return isFinite(m.lat) && isFinite(m.lon)
+      && Math.abs(m.lat) <= 90 && Math.abs(m.lon) <= 180
+      && !(m.lat === 0 && m.lon === 0);
+}
+
+// =====================================================================
+// 2) GROUP THE MEASUREMENTS INTO ZONES OF ABOUT 150 m
+// We cut the Earth into squares. One degree of latitude ≈ 111,320 m.
+// One degree of longitude is shorter away from the equator
+// (we have to multiply by the cosine of the latitude).
+// =====================================================================
+const METRES_PAR_DEGRE = 111320;
+
+function calculerZones(mesures) {
+  const hauteurDeg = TAILLE_ZONE_M / METRES_PAR_DEGRE;
+  const zones = new Map();
+
+  for (const m of mesures) {
+    const ligne = Math.floor(m.lat / hauteurDeg);
+    const latCentre = (ligne + 0.5) * hauteurDeg;
+    const largeurDeg = hauteurDeg / Math.cos(latCentre * Math.PI / 180);
+    const colonne = Math.floor(m.lon / largeurDeg);
+    const cle = ligne + "_" + colonne;
+
+    if (!zones.has(cle)) {
+      const sommes = {}, nombres = {};
+      for (const v in VARIABLES) { sommes[v] = 0; nombres[v] = 0; }
+      zones.set(cle, {
+        sud: ligne * hauteurDeg, nord: (ligne + 1) * hauteurDeg,
+        ouest: colonne * largeurDeg, est: (colonne + 1) * largeurDeg,
+        sommes: sommes, nombres: nombres, nbMesures: 0, derniere: m.date
+      });
+    }
+
+    const z = zones.get(cle);
+    z.nbMesures++;
+    if (m.date > z.derniere) z.derniere = m.date;
+    for (const v in VARIABLES) {
+      if (isFinite(m.valeurs[v])) { z.sommes[v] += m.valeurs[v]; z.nombres[v]++; }
+    }
+  }
+
+  // Average of each variable in each zone
+  const liste = [];
+  for (const z of zones.values()) {
+    z.moyennes = {};
+    for (const v in VARIABLES) {
+      z.moyennes[v] = z.nombres[v] > 0 ? z.sommes[v] / z.nombres[v] : NaN;
+    }
+    liste.push(z);
+  }
+  return liste;
+}
+
+// =====================================================================
+// 3) CHOOSE THE COLORS
+// We compute 4 thresholds that separate 5 color classes.
+// =====================================================================
+function seuilsPour(cleVariable, zones) {
+  const variable = VARIABLES[cleVariable];
+  if (variable.seuils) return { seuils: variable.seuils, relatif: false };
+
+  // Relative colors: we cut the interval [min, max] into 5 equal parts
+  const valeurs = zones.map(z => z.moyennes[cleVariable]).filter(isFinite);
+  if (valeurs.length === 0) return { seuils: [], relatif: true };
+  const min = Math.min(...valeurs), max = Math.max(...valeurs);
+  const pas = (max - min) / 5;
+  return { seuils: [1, 2, 3, 4].map(k => min + k * pas), relatif: true, min: min, max: max };
+}
+
+function couleurPour(valeur, cleVariable, infoSeuils) {
+  const couleurs = VARIABLES[cleVariable].couleurs;
+  if (infoSeuils.relatif && infoSeuils.max === infoSeuils.min) return couleurs[2];  // all equal
+  let classe = 0;
+  while (classe < infoSeuils.seuils.length && valeur > infoSeuils.seuils[classe]) classe++;
+  return couleurs[classe];
+}
+
+// =====================================================================
+// 4) DRAW THE ZONES AND THE LEGEND
+// =====================================================================
+function texteBulle(z) {
+  let html = '<div class="bulle"><table>';
+  for (const v in VARIABLES) {
+    const variable = VARIABLES[v];
+    const valeur = z.moyennes[v];
+    html += "<tr><td>" + variable.nom + "</td><td>"
+          + (isFinite(valeur) ? formater(valeur, variable.decimales) + " " + variable.unite : "–")
+          + "</td></tr>";
+  }
+  html += "</table>";
+  html += "<div class='note'>" + z.nbMesures + " measurement(s) in this zone<br>Last: "
+        + z.derniere.toLocaleString("en-GB") + "</div></div>";
+  return html;
+}
+
+function dessinerLegende(cleVariable, infoSeuils) {
+  const variable = VARIABLES[cleVariable];
+  let html = "";
+
+  if (!infoSeuils.relatif) {
+    for (let i = 0; i < variable.couleurs.length; i++) {
+      html += '<div class="ligne-legende"><span class="carre" style="background:' + variable.couleurs[i]
+            + '"></span>' + variable.etiquettes[i] + "</div>";
+    }
+    html += '<div class="note">' + variable.nom + " in " + variable.unite
+          + ". Our measurements last 20 s, whereas the WHO guideline values refer to 24 h or 1 year: "
+          + "the comparison is only indicative.</div>";
+  } else if (infoSeuils.seuils.length === 0) {
+    html = '<div class="note">No measurement yet for this variable.</div>';
+  } else {
+    // Limits of each class: min, s1, s2, s3, s4, max
+    const bornes = [infoSeuils.min].concat(infoSeuils.seuils, [infoSeuils.max]);
+    for (let i = 0; i < 5; i++) {
+      html += '<div class="ligne-legende"><span class="carre" style="background:' + variable.couleurs[i]
+            + '"></span>' + formater(bornes[i], variable.decimales) + " – "
+            + formater(bornes[i + 1], variable.decimales) + " " + variable.unite + "</div>";
+    }
+    html += '<div class="note">Relative colors: from the lowest to the highest value measured over the chosen period.'
+          + (cleVariable === "bruit" ? " Noise is a relative microphone value, not decibels." : "")
+          + (cleVariable === "sat" ? " The more satellites, the more accurate the position." : "")
+          + "</div>";
+  }
+  document.getElementById("legende").innerHTML = html;
+}
+
+let toutesLesMesures = [];   // latest measurements received
+let premiereFois = true;     // to center the map only once
+
+function dessiner() {
+  const cleVariable = document.getElementById("choixVariable").value;
+  const heures = Number(document.getElementById("choixPeriode").value);
+
+  // Period filter
+  let mesures = toutesLesMesures.filter(positionCorrecte);
+  if (heures > 0) {
+    const limite = Date.now() - heures * 3600 * 1000;
+    mesures = mesures.filter(m => m.date.getTime() >= limite);
+  }
+
+  const zones = calculerZones(mesures);
+  const infoSeuils = seuilsPour(cleVariable, zones);
+
+  coucheZones.clearLayers();
+  for (const z of zones) {
+    const valeur = z.moyennes[cleVariable];
+    if (!isFinite(valeur)) continue;   // no measurement of this variable here
+    L.rectangle([[z.sud, z.ouest], [z.nord, z.est]], {
+      color: "#333", weight: 0.6, fillColor: couleurPour(valeur, cleVariable, infoSeuils), fillOpacity: 0.6
+    }).bindPopup(texteBulle(z)).addTo(coucheZones);
+  }
+  dessinerLegende(cleVariable, infoSeuils);
+
+  // The first time we have zones, we center the map on them
+  if (premiereFois && coucheZones.getLayers().length > 0) {
+    // We leave room for the panel: on the left on a computer, at the top on a phone
+    const panneau = document.getElementById("panneau");
+    const surTelephone = window.innerWidth <= 500;
+    const margeHautGauche = surTelephone ? [20, panneau.offsetHeight + 20] : [panneau.offsetWidth + 30, 30];
+    carte.fitBounds(L.featureGroup(coucheZones.getLayers()).getBounds(),
+                    { paddingTopLeft: margeHautGauche, paddingBottomRight: [60, 30], maxZoom: 17 });
+    premiereFois = false;
+  }
+
+  if (heureMiseAJour !== "") {
+    afficherEtat(mesures.length + " measurement(s) shown · updated at " + heureMiseAJour, false);
+  }
+}
+
+// =====================================================================
+// 5) AUTOMATIC UPDATE
+// =====================================================================
+let chargementEnCours = false;
+let heureMiseAJour = "";   // time of the last successful download
+
+async function mettreAJour() {
+  if (chargementEnCours) return;   // avoids two downloads at the same time
+  chargementEnCours = true;
+  try {
+    toutesLesMesures = await chargerMesures();
+    heureMiseAJour = new Date().toLocaleTimeString("en-GB");
+    dessiner();
+  } catch (erreur) {
+    // We keep the old map and display the problem
+    afficherEtat("Problem: " + erreur.message + ". Trying again in " + RAFRAICHIR_S + " s.", true);
+  } finally {
+    chargementEnCours = false;
+  }
+}
+
+document.getElementById("choixVariable").addEventListener("change", dessiner);
+document.getElementById("choixPeriode").addEventListener("change", dessiner);
+
+if (CANAL_ID === "") document.getElementById("demo").style.display = "block";
+// On a phone, the legend is folded at the start to leave the map visible
+if (window.innerWidth <= 500) document.querySelector("#panneau details").open = false;
+mettreAJour();
+setInterval(mettreAJour, RAFRAICHIR_S * 1000);
+
+// =====================================================================
+// DEMO MODE: a made-up walk in Bern, to test the page
+// without an Arduino. The values are FAKE.
+// =====================================================================
+function donneesDemo() {
+  // "Fixed" random generator: always gives the same walk
+  let graine = 12345;
+  function hasard() { graine = (graine * 1103515245 + 12345) % 2147483648; return graine / 2147483648; }
+
+  const mesures = [];
+  let lat = 46.9480, lon = 7.4474, direction = 0;
+  const pointChaud = [46.9500, 7.4380];   // a very polluted intersection (made up)
+  const maintenant = Date.now();
+
+  for (let i = 0; i < 700; i++) {
+    direction += (hasard() - 0.5) * 0.8;
+    lat += Math.cos(direction) * 0.00025;
+    lon += Math.sin(direction) * 0.00035;
+    // We stay around the city center
+    if (Math.abs(lat - 46.948) > 0.012 || Math.abs(lon - 7.445) > 0.02) direction += Math.PI;
+
+    const distance = Math.hypot((lat - pointChaud[0]) * 111, (lon - pointChaud[1]) * 76); // in km
+    const pollution = Math.exp(-distance * distance / 0.4);
+    const pm25 = 4 + 30 * pollution + hasard() * 4;
+    mesures.push({
+      date: new Date(maintenant - (700 - i) * 20000),
+      lat: lat, lon: lon,
+      valeurs: {
+        pm25: pm25,
+        pm10: pm25 * 1.6 + hasard() * 5,
+        temp: 9 + 3 * pollution + hasard(),
+        hum: 72 - 10 * pollution + hasard() * 4,
+        bruit: 40 + 300 * pollution + hasard() * 60,
+        sat: 6 + Math.floor(hasard() * 6)
+      }
+    });
+  }
+  return mesures;
+}
+</script>
+</body>
+</html>
