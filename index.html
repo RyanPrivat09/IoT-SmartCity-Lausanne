@@ -51,15 +51,18 @@
     /* ================= Panel (computer: floating card on the left) ================= */
     #panneau {
       position: absolute; z-index: 1000; top: 20px; left: 20px;
-      width: 340px; max-height: calc(100% - 40px); overflow-y: auto;
+      width: 340px; max-height: calc(100% - 76px);
+      display: flex; flex-direction: column; overflow: hidden;
       background: var(--papier); border-radius: var(--rayon); box-shadow: var(--ombre);
       -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4);
       padding: 22px 22px 20px;
-      animation: arrivee 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+      animation: arrivee 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
     }
     @keyframes arrivee { from { opacity: 0; transform: translateY(8px); } }
 
     .poignee { display: none; }
+    /* Only this part scrolls: the handle and the title always stay visible */
+    .defile { overflow-y: auto; min-height: 0; overscroll-behavior: contain; margin: 0 -22px; padding: 0 22px; }
 
     .entete h1 { font-size: 26px; line-height: 1.1; font-weight: 700; letter-spacing: -0.02em; margin: 0; }
     .entete .sous { margin: 6px 0 0; color: var(--encre-douce); font-size: 14px; line-height: 1.4; }
@@ -103,8 +106,8 @@
     .barre span { flex: 1; }
     .graduations { position: relative; height: 18px; margin-top: 6px; font-size: 12px; color: var(--encre-douce); }
     .graduations span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
-    .graduations span:first-child { transform: none; }
-    .graduations span:last-child { transform: translateX(-100%); }
+    .graduations span.debut { transform: none; }
+    .graduations span.fin { transform: translateX(-100%); }
     .legende-unite { font-size: 13px; font-weight: 600; margin: 0 0 8px; }
     .legende-unite small { font-weight: 400; color: var(--encre-douce); font-size: 13px; }
     .note { color: var(--encre-douce); font-size: 13px; line-height: 1.45; margin: 12px 0 0; }
@@ -151,12 +154,16 @@
     .leaflet-interactive { transition: fill-opacity 0.15s; }
 
     /* ================= Phone: the panel becomes a bottom sheet ================= */
-    @media (max-width: 640px) {
+    @media (max-width: 640px), (max-height: 500px) and (pointer: coarse) {
       #panneau {
         top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 72%;
         border-radius: 24px 24px 0 0; padding: 8px 18px calc(18px + env(safe-area-inset-bottom));
         animation-name: monte;
+        transition: transform 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
       }
+      /* Hidden sheet: only the handle stays visible, the whole map is free */
+      #panneau.cache { transform: translateY(calc(100% - 34px - env(safe-area-inset-bottom))); }
+      .poignee, .entete { touch-action: none; }
       @keyframes monte { from { transform: translateY(30px); opacity: 0; } }
       .poignee {
         display: block; width: 100%; height: 22px; border: 0; background: transparent; position: relative; margin-bottom: 4px;
@@ -166,16 +173,20 @@
         border-radius: 3px; background: rgba(18, 40, 58, 0.22); transform: translateX(-50%);
       }
       .entete { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-      .entete h1 { font-size: 21px; }
+      .entete h1 { font-size: 21px; white-space: nowrap; }
+      #etat { min-width: 0; }
+      #etatTexte { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .defile { margin: 0 -18px; padding: 0 18px; }
       .entete .sous { display: none; }
       #etat { margin: 0; font-size: 12px; }
       .bloc { margin-top: 16px; }
-      .pilules { flex-wrap: nowrap; overflow-x: auto; margin: 0 -18px; padding: 0 18px 2px; scrollbar-width: none; }
+      .pilules { flex-wrap: nowrap; overflow-x: auto; margin: -4px -18px; padding: 4px 18px; scrollbar-width: none; }
       .pilules::-webkit-scrollbar { display: none; }
       .periode .bloc-titre, .variable .bloc-titre { display: none; }
 
       /* Folded sheet: only the title and the pills stay */
-      #panneau.replie .periode, #panneau.replie .legende-bloc, #panneau.replie #demo { display: none; }
+      #panneau.replie #vueReglages, #panneau.replie #demo,
+      #panneau.replie .zone-liste, #panneau.replie #vueZone .note { display: none; }
 
       #outils { right: 12px; top: calc(12px + env(safe-area-inset-top)); bottom: auto; }
       .leaflet-control-zoom, .leaflet-control-scale { display: none; }
@@ -199,18 +210,19 @@
         <h1>Urban air</h1>
         <p class="sous">Measured on foot by our mobile station, in squares of 150 m.</p>
       </div>
-      <p id="etat"><span class="point"></span><span id="etatTexte">Loading…</span></p>
+      <p id="etat" aria-live="polite"><span class="point"></span><span id="etatTexte">Loading…</span></p>
     </header>
 
+    <div class="defile">
     <p id="demo">Demo mode: these are <strong>made-up</strong> values, no ThingSpeak channel is configured.</p>
 
-    <!-- View 1: settings + legend -->
-    <section id="vueReglages">
-      <div class="bloc variable">
-        <p class="bloc-titre">What to show</p>
-        <div class="pilules" id="choixVariable"></div>
-      </div>
+    <div class="bloc variable">
+      <p class="bloc-titre">What to show</p>
+      <div class="pilules" id="choixVariable"></div>
+    </div>
 
+    <!-- View 1: period + legend -->
+    <section id="vueReglages">
       <div class="bloc periode">
         <p class="bloc-titre">Period</p>
         <div class="segments" id="choixPeriode">
@@ -234,6 +246,7 @@
       </div>
       <div id="zoneContenu"></div>
     </section>
+    </div>
   </aside>
 
   <div id="outils">
@@ -275,22 +288,25 @@ const COULEURS_OMS = ["#2f9e5b", "#a9c63d", "#f1b434", "#e3633a", "#8c3a86"];
 const VARIABLES = {
   pm25: {
     nom: "PM2.5", court: "PM2.5", unite: "µg/m³", champ: "field3", decimales: 1,
-    seuils: [5, 15, 25, 50], couleurs: COULEURS_OMS,
+    seuils: [5, 15, 25, 50], couleurs: COULEURS_OMS, oms: true,
     note: "Green meets the WHO annual guideline (5 µg/m³). Above 15, the WHO 24-hour guideline is exceeded."
   },
   pm10: {
     nom: "PM10", court: "PM10", unite: "µg/m³", champ: "field4", decimales: 1,
-    seuils: [15, 45, 75, 100], couleurs: COULEURS_OMS,
+    seuils: [15, 45, 75, 100], couleurs: COULEURS_OMS, oms: true,
     note: "Green meets the WHO annual guideline (15 µg/m³). Above 45, the WHO 24-hour guideline is exceeded."
   },
-  temp:  { nom: "Temperature", court: "Temperature", unite: "°C", champ: "field1", decimales: 1,
+  // "etendueMin" = the colors cover at least this range, so that a tiny
+  // difference (49 % vs 50 %) does not look like a huge one.
+  temp:  { nom: "Temperature", court: "Temperature", unite: "°C", champ: "field1", decimales: 1, etendueMin: 5,
            couleurs: ["#2c6fb0", "#93c6e0", "#f3eeb4", "#f4a259", "#d23a2c"] },
-  hum:   { nom: "Humidity", court: "Humidity", unite: "%", champ: "field2", decimales: 0,
+  hum:   { nom: "Humidity", court: "Humidity", unite: "%", champ: "field2", decimales: 0, etendueMin: 10, limites: [0, 100],
            couleurs: ["#d5e7f3", "#a1cbe3", "#69a9d4", "#3480bd", "#0f4f8c"] },
-  bruit: { nom: "Noise", court: "Noise", unite: "", champ: "field5", decimales: 0,
+  bruit: { nom: "Noise", court: "Noise", unite: "", champ: "field5", decimales: 0, etendueMin: 20, limites: [0, 1023],
            couleurs: ["#2f9e5b", "#97cb63", "#f6dc7a", "#f39257", "#d23a2c"],
            note: "A relative microphone value, not decibels. Useful to compare places with each other." },
   sat:   { nom: "GPS satellites", court: "GPS", unite: "", champ: "field6", decimales: 0,
+           seuils: [3, 5, 7, 9], minimum: 1,   // 0 satellites = no real GPS fix
            couleurs: ["#d23a2c", "#f39257", "#f6dc7a", "#97cb63", "#2f9e5b"],
            note: "The more satellites, the more accurate the position." }
 };
@@ -335,21 +351,29 @@ const coucheZones = L.featureGroup().addTo(carte);
 // =====================================================================
 // Turns a text into a number, or NaN ("not a number") if it is empty
 function nombre(texte) {
-  if (texte === null || texte === undefined || texte === "") return NaN;
-  return parseFloat(texte);
+  if (texte === null || texte === undefined || String(texte).trim() === "") return NaN;
+  return Number(texte);   // "12abc" or "nan" give NaN instead of a wrong number
+}
+
+// A value counts only if it is a number, and not below the variable's "minimum"
+function valeurValide(cleVariable, valeur) {
+  const minimum = VARIABLES[cleVariable].minimum;
+  return isFinite(valeur) && (minimum === undefined || valeur >= minimum);
 }
 
 function formater(valeur, decimales) {
+  if (Math.abs(valeur) < 0.5 * Math.pow(10, -decimales)) valeur = 0;   // avoids "-0.0"
   return valeur.toLocaleString("en-GB", { minimumFractionDigits: decimales, maximumFractionDigits: decimales });
 }
 
-function afficherEtat(texte, estErreur) {
+function afficherEtat(texte, estErreur, enDirect) {
   const etat = document.getElementById("etat");
   document.getElementById("etatTexte").textContent = texte;
-  etat.className = estErreur ? "erreur" : "direct";
+  etat.className = estErreur ? "erreur" : enDirect ? "direct" : "";
 }
 
-function surTelephone() { return window.matchMedia("(max-width: 640px)").matches; }
+// Same rule as the CSS: narrow screen, or phone held sideways
+function surTelephone() { return window.matchMedia("(max-width: 640px), (max-height: 500px) and (pointer: coarse)").matches; }
 
 // =====================================================================
 // 1) FETCH THE MEASUREMENTS
@@ -359,13 +383,25 @@ async function chargerMesures() {
 
   const url = "https://api.thingspeak.com/channels/" + encodeURIComponent(CANAL_ID)
             + "/feeds.json?results=8000&location=true";
-  const reponse = await fetch(url, { cache: "no-store" });
+  // If ThingSpeak does not answer within 15 s, we give up and try again later
+  const minuterie = new AbortController();
+  const delai = setTimeout(() => minuterie.abort(), 15000);
+  let reponse;
+  try {
+    reponse = await fetch(url, { cache: "no-store", signal: minuterie.signal });
+  } catch (e) {
+    throw new Error(e.name === "AbortError" ? "ThingSpeak is not answering" : "No connection to ThingSpeak");
+  } finally {
+    clearTimeout(delai);
+  }
+  if (reponse.status === 400 || reponse.status === 404) throw new Error("Channel not found or not public");
   if (!reponse.ok) throw new Error("ThingSpeak is not responding (error " + reponse.status + ")");
 
   const donnees = await reponse.json();
   // ThingSpeak answers -1 if the channel does not exist or is not public
   if (donnees === -1 || !donnees.feeds) throw new Error("Channel not found or not public");
 
+  tropDeMesures = donnees.feeds.length >= 8000;   // ThingSpeak gives at most 8000
   return donnees.feeds.map(function (f) {
     const mesure = {
       date: new Date(f.created_at),
@@ -419,7 +455,7 @@ function calculerZones(mesures) {
     z.nbMesures++;
     if (m.date > z.derniere) z.derniere = m.date;
     for (const v in VARIABLES) {
-      if (isFinite(m.valeurs[v])) { z.sommes[v] += m.valeurs[v]; z.nombres[v]++; }
+      if (valeurValide(v, m.valeurs[v])) { z.sommes[v] += m.valeurs[v]; z.nombres[v]++; }
     }
   }
 
@@ -443,17 +479,51 @@ function seuilsPour(cleVariable, zones) {
   const variable = VARIABLES[cleVariable];
   if (variable.seuils) return { seuils: variable.seuils, relatif: false };
 
-  // Relative colors: we cut the interval [min, max] into 5 equal parts
-  const valeurs = zones.map(z => z.moyennes[cleVariable]).filter(isFinite);
+  // Relative colors: we cut the measured range into 5 classes of the same width.
+  const valeurs = zones.map(z => z.moyennes[cleVariable]).filter(isFinite).sort((a, b) => a - b);
   if (valeurs.length === 0) return { seuils: [], relatif: true };
-  const min = Math.min(...valeurs), max = Math.max(...valeurs);
-  const pas = (max - min) / 5;
-  return { seuils: [1, 2, 3, 4].map(k => min + k * pas), relatif: true, min: min, max: max };
+
+  // With many squares, we ignore the 5 % most extreme ones on each side,
+  // so that one strange value does not squash all the others into one color.
+  let min = valeurs[0], max = valeurs[valeurs.length - 1];
+  if (valeurs.length >= 20) {
+    min = valeurs[Math.floor(valeurs.length * 0.05)];
+    max = valeurs[Math.ceil(valeurs.length * 0.95) - 1];
+  }
+
+  // Width of one class: a "round" number (1, 2 or 5 × 10^n), never smaller than
+  // the display precision (otherwise the legend shows "49 49 49 49").
+  const precision = Math.pow(10, -variable.decimales);
+  let pas = Math.max((max - min) / 5, (variable.etendueMin || 0) / 5, precision);
+  pas = pasRond(pas);
+  let bas;
+  for (;;) {
+    // The 5 classes are centered on the measured values
+    bas = Math.floor(((min + max) / 2 - 2.5 * pas) / pas) * pas;
+    if (bas + 5 * pas >= max) break;
+    pas = pasRond(pas * 1.01);   // does not fit: take the next round width
+  }
+  // The scale must not go below 0 % or above 100 % (for example)
+  if (variable.limites) {
+    bas = Math.max(bas, variable.limites[0]);
+    bas = Math.min(bas, variable.limites[1] - 5 * pas);
+  }
+  return { seuils: [1, 2, 3, 4].map(k => bas + k * pas), relatif: true, min: bas, max: bas + 5 * pas, pas: pas };
+}
+
+// Smallest "round" number (1, 2, 5, 10, 20, 50…) that is >= x
+function pasRond(x) {
+  const puissance = Math.pow(10, Math.floor(Math.log10(x)));
+  for (const m of [1, 2, 5, 10]) {
+    if (m * puissance >= x - 1e-9) return Number((m * puissance).toPrecision(12));
+  }
 }
 
 function couleurPour(valeur, cleVariable, infoSeuils) {
-  const couleurs = VARIABLES[cleVariable].couleurs;
-  if (infoSeuils.relatif && infoSeuils.max === infoSeuils.min) return couleurs[2];  // all equal
+  const variable = VARIABLES[cleVariable];
+  const couleurs = variable.couleurs;
+  // We classify the value as it is displayed: "5.0" must be green, like the legend says
+  valeur = Number(valeur.toFixed(variable.decimales));
   let classe = 0;
   while (classe < infoSeuils.seuils.length && valeur > infoSeuils.seuils[classe]) classe++;
   return couleurs[classe];
@@ -492,6 +562,7 @@ document.querySelectorAll("#choixPeriode button").forEach(function (b) {
 let fondActuel = "gris";
 document.querySelectorAll("#choixFond button").forEach(function (b) {
   b.addEventListener("click", function () {
+    if (b.dataset.fond === fondActuel) return;
     carte.removeLayer(FONDS[fondActuel]);
     fondActuel = b.dataset.fond;
     carte.addLayer(FONDS[fondActuel]);
@@ -503,22 +574,80 @@ function marquerChoix(groupe, boutonChoisi) {
   groupe.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b === boutonChoisi));
 }
 
-// Phone: tap the handle to fold / unfold the sheet
+// Phone: the sheet has 3 positions
+//   "ouvert" = everything visible, "replie" = title + buttons, "cache" = only the handle
+// Swipe the top of the sheet down / up, or tap the handle to go to the next position.
 const panneau = document.getElementById("panneau");
-document.getElementById("poignee").addEventListener("click", function () {
-  const replie = panneau.classList.toggle("replie");
-  this.setAttribute("aria-expanded", !replie);
+const poignee = document.getElementById("poignee");
+const POSITIONS = ["ouvert", "replie", "cache"];
+let positionTiroir = "ouvert";
+
+function changerTiroir(position) {
+  positionTiroir = position;
+  panneau.classList.toggle("replie", position !== "ouvert");
+  panneau.classList.toggle("cache", position === "cache");
+  poignee.setAttribute("aria-expanded", position === "ouvert");
+  // Hidden content must not get the keyboard focus
+  for (const el of [panneau.querySelector(".entete"), panneau.querySelector(".defile")]) el.inert = position === "cache";
+  requestAnimationFrame(majHauteurTiroir);
+}
+
+poignee.addEventListener("click", function () {
+  changerTiroir(positionTiroir === "ouvert" ? "replie" : positionTiroir === "replie" ? "cache" : "ouvert");
+});
+
+let departY = null, ecartY = 0, baseY = 0;
+function finGlisse() {
+  departY = null;
+  panneau.style.transition = "";
+  panneau.style.transform = "";
+}
+for (const zone of [poignee, panneau.querySelector(".entete")]) {
+  zone.addEventListener("touchstart", function (e) {
+    if (!surTelephone()) return;   // on a computer / tablet the card does not move
+    departY = e.touches[0].clientY; ecartY = 0;
+    baseY = new DOMMatrix(getComputedStyle(panneau).transform).m42;   // current shift
+    panneau.style.transition = "none";
+  }, { passive: true });
+  zone.addEventListener("touchcancel", finGlisse);
+  zone.addEventListener("touchmove", function (e) {
+    if (departY === null) return;
+    e.preventDefault();
+    ecartY = e.touches[0].clientY - departY;
+    // The sheet follows the finger
+    panneau.style.transform = "translateY(" + Math.max(0, baseY + ecartY) + "px)";
+  }, { passive: false });
+  zone.addEventListener("touchend", function () {
+    if (departY === null) return;
+    finGlisse();
+    const i = POSITIONS.indexOf(positionTiroir);
+    if (ecartY > 40) changerTiroir(POSITIONS[Math.min(i + 1, 2)]);        // swipe down
+    else if (ecartY < -40) changerTiroir(POSITIONS[Math.max(i - 1, 0)]);  // swipe up
+  });
+}
+
+// Visible height of the sheet (0 on a computer)
+function hauteurTiroir() {
+  return surTelephone() ? Math.max(0, window.innerHeight - panneau.getBoundingClientRect().top) : 0;
+}
+function majHauteurTiroir() {
+  document.documentElement.style.setProperty("--hauteur-tiroir", hauteurTiroir() + "px");
+}
+panneau.addEventListener("transitionend", majHauteurTiroir);
+// The arrival animation plays only once (not again when the phone is rotated)
+panneau.addEventListener("animationend", function () { panneau.style.animation = "none"; majHauteurTiroir(); });
+window.addEventListener("resize", function () {
+  if (!surTelephone() && positionTiroir !== "ouvert") changerTiroir("ouvert");   // the computer card is always open
+  majHauteurTiroir();
 });
 
 document.getElementById("fermerZone").addEventListener("click", fermerZone);
 document.getElementById("recentrer").addEventListener("click", function () { centrer(true); });
 carte.on("click", fermerZone);
+document.addEventListener("keydown", function (e) { if (e.key === "Escape" && zoneChoisie !== null) fermerZone(); });
 
 // On a phone, the map controls must stay above the sheet: we measure its height
-new ResizeObserver(function () {
-  const h = surTelephone() ? panneau.offsetHeight : 0;
-  document.documentElement.style.setProperty("--hauteur-tiroir", h + "px");
-}).observe(panneau);
+new ResizeObserver(majHauteurTiroir).observe(panneau);
 
 // =====================================================================
 // 5) DRAW THE ZONES AND THE LEGEND
@@ -530,14 +659,25 @@ let toutesLesMesures = [];   // latest measurements received
 let zonesParCle = new Map(); // key -> { zone, rectangle }
 let premiereFois = true;     // to center the map only once
 let nbMesuresAffichees = 0;
+let nbMesuresPeriode = 0;    // located measurements in the chosen period
+let tropDeMesures = false;   // true when ThingSpeak cut the list at 8000
+let boiteMesures = null;     // rectangle around the located measurements of the period
+
+// Explains why nothing is drawn
+function raisonVide(cleVariable) {
+  if (toutesLesMesures.length === 0) return "The station has not sent any measurements yet.";
+  if (!toutesLesMesures.some(positionCorrecte)) return "No measurement has a GPS position yet. Go outside so the GPS can find satellites.";
+  if (nbMesuresPeriode === 0) return "No measurements in this period. Choose a longer period to see more.";
+  return "No " + VARIABLES[cleVariable].nom + " values in this period. The sensor may not have answered.";
+}
 
 function dessinerLegende(cleVariable, infoSeuils, nbZones) {
   const variable = VARIABLES[cleVariable];
   let html = '<p class="legende-unite">' + variable.nom
            + (variable.unite ? " <small>in " + variable.unite + "</small>" : "") + "</p>";
 
-  if (infoSeuils.seuils.length === 0) {
-    html += '<p class="note">No measurements in this period. Choose a longer period to see more.</p>';
+  if (nbZones === 0) {
+    html += '<p class="note">' + raisonVide(cleVariable) + "</p>";
   } else {
     html += '<div class="barre">' + variable.couleurs.map(c => '<span style="background:' + c + '"></span>').join("") + "</div>";
 
@@ -546,22 +686,24 @@ function dessinerLegende(cleVariable, infoSeuils, nbZones) {
     if (infoSeuils.relatif) {
       bornes = [infoSeuils.min].concat(infoSeuils.seuils, [infoSeuils.max]);
       positions = [0, 20, 40, 60, 80, 100];
-      if (infoSeuils.min === infoSeuils.max) { bornes = [infoSeuils.min]; positions = [0]; }
     } else {
       bornes = infoSeuils.seuils;
       positions = [20, 40, 60, 80];
     }
     html += '<div class="graduations">' + bornes.map(function (b, i) {
-      const style = positions[i] === 0 ? "left:0" : "left:" + positions[i] + "%";
-      return '<span style="' + style + '">' + formater(b, infoSeuils.relatif ? variable.decimales : 0) + "</span>";
+      const classe = positions[i] === 0 ? ' class="debut"' : positions[i] === 100 ? ' class="fin"' : "";
+      // As many decimals as the width of a class needs (none for 2, 5, 10…)
+      const decimales = infoSeuils.relatif ? Math.max(0, -Math.floor(Math.log10(infoSeuils.pas) + 1e-9)) : 0;
+      return "<span" + classe + ' style="left:' + positions[i] + '%">' + formater(b, decimales) + "</span>";
     }).join("") + "</div>";
 
     if (variable.note) html += '<p class="note">' + variable.note + "</p>";
-    if (infoSeuils.relatif) html += '<p class="note">Colors go from the lowest to the highest value in the chosen period.</p>';
-    else html += '<p class="note">Our values are 20-second averages, while WHO guidelines refer to 24 h or a year, so the comparison is only indicative.</p>';
+    if (infoSeuils.relatif) html += '<p class="note">Colors adapt to the values measured in the chosen period.</p>';
+    else if (variable.oms) html += '<p class="note">Our values are 20-second averages, while WHO guidelines refer to 24 h or a year, so the comparison is only indicative.</p>';
   }
 
-  html += '<p class="compte">' + nbMesuresAffichees + " measurements in " + nbZones + (nbZones === 1 ? " square" : " squares") + "</p>";
+  if (tropDeMesures) html += '<p class="note">Only the latest 8000 measurements are shown.</p>';
+  html += '<p class="compte">' + nbMesuresAffichees + (nbMesuresAffichees === 1 ? " measurement in " : " measurements in ") + nbZones + (nbZones === 1 ? " square" : " squares") + "</p>";
   document.getElementById("legende").innerHTML = html;
 }
 
@@ -574,7 +716,8 @@ function dessiner() {
     const limite = Date.now() - periodeChoisie * 3600 * 1000;
     mesures = mesures.filter(m => m.date.getTime() >= limite);
   }
-  nbMesuresAffichees = mesures.length;
+  nbMesuresPeriode = mesures.length;
+  boiteMesures = mesures.length > 0 ? L.latLngBounds(mesures.map(m => [m.lat, m.lon])) : null;
 
   const zones = calculerZones(mesures);
   const infoSeuils = seuilsPour(cleVariable, zones);
@@ -591,7 +734,7 @@ function dessiner() {
       L.DomEvent.stopPropagation(e);
       ouvrirZone(z.cle);
       // Make sure the square stays visible next to (or above) the panel
-      const marge = surTelephone() ? { paddingTopLeft: [20, 80], paddingBottomRight: [20, panneau.offsetHeight + 20] }
+      const marge = surTelephone() ? { paddingTopLeft: [20, 80], paddingBottomRight: [20, Math.min(panneau.offsetHeight + 20, carte.getSize().y - 80 - 60)] }
                                    : { paddingTopLeft: [panneau.offsetWidth + 40, 20], paddingBottomRight: [20, 20] };
       const b = rect.getBounds();
       carte.panInside(L.latLng(b.getSouth(), b.getCenter().lng), marge);
@@ -602,40 +745,45 @@ function dessiner() {
     rect.addTo(coucheZones);
     zonesParCle.set(z.cle, { zone: z, rectangle: rect });
   }
+  // Number of measurements of the chosen variable in the drawn squares
+  nbMesuresAffichees = 0;
+  for (const t of zonesParCle.values()) nbMesuresAffichees += t.zone.nombres[cleVariable];
   dessinerLegende(cleVariable, infoSeuils, zonesParCle.size);
 
   // Keep the tapped square open after a refresh (if it still exists)
   if (zoneChoisie !== null) {
-    if (zonesParCle.has(zoneChoisie)) ouvrirZone(zoneChoisie); else fermerZone();
+    if (zonesParCle.has(zoneChoisie)) ouvrirZone(zoneChoisie, true); else fermerZone();
   }
 
   // The first time we have zones, we center the map on them
-  if (premiereFois && zonesParCle.size > 0) {
+  if (premiereFois && boiteMesures !== null) {
     centrer(false);
     premiereFois = false;
   }
-
-  if (heureMiseAJour !== "") afficherEtat("Updated " + heureMiseAJour, false);
 }
 
 // Zooms on all the squares, leaving room for the panel
 function centrer(anime) {
-  if (coucheZones.getLayers().length === 0) return;
+  // On the squares if there are some, otherwise on the GPS points
+  const boite = coucheZones.getLayers().length > 0 ? coucheZones.getBounds() : boiteMesures;
+  if (boite === null) return;
   const options = { maxZoom: 16, animate: anime };
   if (surTelephone()) {
     options.paddingTopLeft = [24, 80];
-    options.paddingBottomRight = [24, panneau.offsetHeight + 24];
+    // Never more padding than the map height (Leaflet would zoom in too far)
+    options.paddingBottomRight = [24, Math.min(hauteurTiroir() + 24, carte.getSize().y - 80 - 60)];
   } else {
     options.paddingTopLeft = [panneau.offsetWidth + 60, 40];
     options.paddingBottomRight = [80, 90];
   }
-  carte.fitBounds(coucheZones.getBounds(), options);
+  carte.fitBounds(boite, options);
 }
 
 // =====================================================================
 // 6) DETAILS OF ONE SQUARE (replaces the legend in the panel)
 // =====================================================================
-function ouvrirZone(cle) {
+// "rafraichissement" = true when it is the automatic update: the sheet is not reopened
+function ouvrirZone(cle, rafraichissement) {
   const trouve = zonesParCle.get(cle);
   if (!trouve) return;
 
@@ -663,14 +811,18 @@ function ouvrirZone(cle) {
           + "</span></li>";
   }
   html += "</ul>";
-  html += '<p class="note">' + z.nbMesures + (z.nbMesures === 1 ? " measurement" : " measurements")
+  const n = z.nombres[variableChoisie];
+  html += '<p class="note">' + n + (n === 1 ? " measurement" : " measurements")
         + ", the last on " + z.derniere.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
         + ".</p>";
 
   document.getElementById("zoneContenu").innerHTML = html;
   document.getElementById("vueReglages").hidden = true;
   document.getElementById("vueZone").hidden = false;
-  panneau.classList.remove("replie");
+  if (!rafraichissement) {
+    changerTiroir("ouvert");
+    document.getElementById("fermerZone").focus({ preventScroll: true });
+  }
 }
 
 function fermerZone() {
@@ -678,26 +830,43 @@ function fermerZone() {
     zonesParCle.get(zoneChoisie).rectangle.setStyle(STYLE_ZONE);
   }
   zoneChoisie = null;
+  const focusDedans = document.getElementById("vueZone").contains(document.activeElement);
   document.getElementById("vueReglages").hidden = false;
   document.getElementById("vueZone").hidden = true;
+  if (focusDedans) boitePilules.querySelector('[aria-pressed="true"]').focus();
 }
 
 // =====================================================================
 // 7) AUTOMATIC UPDATE
 // =====================================================================
 let chargementEnCours = false;
-let heureMiseAJour = "";   // time of the last successful download
+
+// The status shows the time of the NEWEST MEASUREMENT (not of the download).
+// Green dot = the station sent something in the last 2 minutes.
+function afficherDerniereMesure() {
+  if (toutesLesMesures.length === 0) { afficherEtat("No measurements yet", false, false); return; }
+  const derniere = new Date(Math.max(...toutesLesMesures.map(m => m.date.getTime())));
+  const enDirect = Date.now() - derniere.getTime() < 2 * 60 * 1000;
+  const aujourdhui = derniere.toDateString() === new Date().toDateString();
+  const heure = derniere.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const texte = enDirect ? "Live, last at " + heure
+              : aujourdhui ? "Last measurement at " + heure
+              : "Last measurement on " + derniere.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  afficherEtat(texte, false, enDirect);
+}
 
 async function mettreAJour() {
   if (chargementEnCours) return;   // avoids two downloads at the same time
+  if (document.hidden && toutesLesMesures.length > 0) return;   // tab not visible: no need
   chargementEnCours = true;
   try {
     toutesLesMesures = await chargerMesures();
-    heureMiseAJour = new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
     dessiner();
+    afficherDerniereMesure();
   } catch (erreur) {
     // We keep the old map and display the problem
-    afficherEtat(erreur.message + ". Retrying in " + RAFRAICHIR_S + " s.", true);
+    afficherEtat(erreur.message + ". Retrying in " + RAFRAICHIR_S + " s.", true, false);
+    if (toutesLesMesures.length === 0) dessiner();   // so the legend is not empty
   } finally {
     chargementEnCours = false;
   }
@@ -705,9 +874,11 @@ async function mettreAJour() {
 
 if (CANAL_ID === "") document.getElementById("demo").style.display = "block";
 // On a phone, the sheet starts folded to leave the map visible
-if (surTelephone()) { panneau.classList.add("replie"); document.getElementById("poignee").setAttribute("aria-expanded", "false"); }
+if (surTelephone()) changerTiroir("replie");
 mettreAJour();
 setInterval(mettreAJour, RAFRAICHIR_S * 1000);
+// Coming back to the tab: update right away
+document.addEventListener("visibilitychange", function () { if (!document.hidden) mettreAJour(); });
 
 // =====================================================================
 // DEMO MODE: a made-up walk in Bern, to test the page
